@@ -511,3 +511,15 @@ body.sec-poultry .today .hsave{color:#8A2F10}
 .summary .splitrow.gsub>span br{display:none}
 .summary .splitrow.gsub>span .small{margin-left:6px}
 .lotdone{display:block;color:var(--red);font-weight:800}
+
+/* day bars: "today" is only a darker bar with a marked label — never a filled column
+   (.bar.today was picking up the orange Today-card background and looked like one tall bar) */
+.bar.today{background:none;color:inherit}
+.bars{border-bottom:1px solid var(--line);padding-bottom:0}
+.bar small{padding:2px 0 3px}
+.bar.today small{color:#fff;background:var(--amber-d);border-radius:999px;padding:1px 7px;margin:1px 0 2px}
+.bar.today em{color:var(--amber-d);font-size:11px}
+body.sec-poultry .bar i{background:#F2B57C}
+body.sec-poultry .bar.today i{background:#B93E0E}
+body.sec-poultry .bar.today small{background:#B93E0E}
+body.sec-poultry .bar.today em{color:#B93E0E}
