@@ -73,7 +73,7 @@ function renderHome() {
   const t = today();
   const td = periodStats(t, t), wk = periodStats(addDays(t, -6), t), mo = periodStats(bsMonthStart(t), t);
   const st = computeStats();
-  const act = activeLots();
+  const act = currentLotsFirst(activeLots(), st);
   const flags = computeFlags().filter(f => f.act !== 'countCheck'); // count reminders are not shown on the chicken home
   const days = [];
   for (let i = 6; i >= 0; i--) { const d = addDays(t, -i); days.push({ d, s: periodStats(d, d) }); }
@@ -121,10 +121,21 @@ function renderHome() {
 
 function shortMoney(n) { return n >= 10000000 ? round(n / 10000000, 1) + 'Cr' : n >= 100000 ? round(n / 100000, 1) + 'L' : n >= 1000 ? round(n / 1000, 1) + 'k' : String(Math.round(n)); }
 
+// A lot is "finished" when no bird is left, or none of its main type (the first in its mix — broiler) is left.
+// Finished lots go to the end of every lot list, so the lot being sold now is on top without scrolling.
+function lotFinished(l, s) {
+  if (!s) return false;
+  const main = s.byBreed[lotBreeds(l)[0]];
+  return s.remaining <= 0 || !!(main && main.remaining <= 0);
+}
+function currentLotsFirst(list, st) {
+  st = st || computeStats();
+  return list.filter(l => !lotFinished(l, st[l.id])).concat(list.filter(l => lotFinished(l, st[l.id])));
+}
 // Folding: at most 3 lot cards open; closed lots start folded. Remembered on this phone.
 const MAX_OPEN_LOTS = 3;
 function openLotIds() {
-  if (!Array.isArray(db.meta.unfolded)) db.meta.unfolded = activeLots().slice(0, MAX_OPEN_LOTS).map(l => l.id);
+  if (!Array.isArray(db.meta.unfolded)) db.meta.unfolded = currentLotsFirst(activeLots()).slice(0, MAX_OPEN_LOTS).map(l => l.id);
   return db.meta.unfolded;
 }
 function isUnfolded(id) { return openLotIds().includes(id); }
@@ -166,6 +177,7 @@ function lotCard(l, s) {
       <span style="font-size:20px;color:var(--muted)">▸</span>
       <span style="min-width:0;flex:1"><b style="font-size:18px;word-break:break-all">${esc(l.name)}</b>
         <span class="small muted" style="display:block">${no ? 'Lot ' + no + ' · ' : ''}${esc(mixLabel(l))} · Day ${s.age}${l.closed ? ' · Closed' : ''}${s.revenue ? ' · sales Rs ' + rs(s.revenue) : ''}</span>
+        ${!l.closed && lotFinished(l, s) ? `<span class="small lotdone">${s.remaining <= 0 ? 'No birds left' : 'No ' + esc(breedName(lotBreeds(l)[0])) + ' left'}</span>` : ''}
         ${td.n && !l.closed ? `<span class="small lottoday">Today: ${tdText}${td.amount ? ' · <b>+Rs ' + rs(td.amount) + '</b>' : ''}</span>` : ''}</span>
       <span style="text-align:right"><b style="font-size:24px;color:${s.remaining <= low && !l.closed ? 'var(--red)' : 'var(--green)'}">${s.remaining}</b><span class="label" style="display:block;font-size:10px">left</span></span>
     </button>`;
@@ -176,7 +188,7 @@ function lotCard(l, s) {
     <div class="row between" style="align-items:flex-start;gap:8px">
       <button data-act="toggleLot" data-id="${l.id}" style="text-align:left;min-width:0;flex:1">
         <div class="lotname"><span style="font-size:14px;color:var(--muted)">▾</span> ${esc(l.name)}</div>
-        <div class="lotmeta">${no ? `<span class="pill blue">Lot ${no}</span> ` : ''}${lotBreeds(l).map(b => `<span class="pill purple">${esc(breedName(b))}</span>`).join(' ')}
+        <div class="lotmeta">${no ? `<span class="pill blue">Lot ${no}</span> ` : ''}${lotBreeds(l).map(b => `<span class="pill purple">${esc(breedName(b))}</span>`).join(' ')}${!l.closed && lotFinished(l, s) ? ` <span class="pill red">${s.remaining <= 0 ? 'No birds left' : 'No ' + esc(breedName(lotBreeds(l)[0])) + ' left'}</span>` : ''}
           <span class="small muted">Day ${s.age} · ${fmtDate(l.startDate)} · ≈ ${nfmt(estBirdKg(l, lotBreeds(l)[0], today()).kg)} kg/bird</span></div>
       </button>
       <div class="remain ${s.remaining <= low ? 'low' : ''}"><div class="huge">${s.remaining}</div><div class="label">left</div></div>
@@ -272,7 +284,10 @@ function grainChips(s, l) {
 function homeSaleState() {
   const act = activeLots();
   const h = db.meta.homeSale || (db.meta.homeSale = { type: getSet('defaultType') || 'meat' });
-  if (!act.some(l => l.id === h.lotId)) h.lotId = act.length ? act[0].id : '';
+  const st = computeStats(), cur = currentLotsFirst(act, st)[0];
+  if (!act.some(l => l.id === h.lotId)) h.lotId = cur ? cur.id : '';
+  // the picked lot has just finished → move once to the current lot (not if the user picked the finished lot themself)
+  else if (cur && h.keepLot !== h.lotId && lotFinished(lotById(h.lotId), st[h.lotId]) && !lotFinished(cur, st[cur.id])) h.lotId = cur.id;
   const lot = lotById(h.lotId);
   if (lot && !lotBreeds(lot).includes(h.breed)) h.breed = lotBreeds(lot)[0];
   return h;
@@ -291,7 +306,7 @@ function homeSaleCalc() {
   return { h, lot, rate: r, defRate: rate, kg, amount, birds, kgEst, told, est };
 }
 function homeSaleHtml() {
-  const act = activeLots();
+  const act = currentLotsFirst(activeLots());
   if (!act.length) return `<button class="btn" style="margin-top:12px;width:100%" data-act="newLot">+ Add a lot to start selling</button>`;
   const h = homeSaleState(), lot = lotById(h.lotId), hsSt = computeStats();
   const chip = (act_, v, on, label, extra) => `<button class="chip sm ${on ? 'on' : ''}" data-act="${act_}" data-v="${v}" ${extra || ''}>${label}</button>`;
@@ -722,7 +737,7 @@ function saveEventForm(okBig) {
 // ---------- lots ----------
 function renderLots() {
   const st = computeStats();
-  const act = activeLots(), closed = lots().filter(l => l.closed);
+  const act = currentLotsFirst(activeLots()), closed = lots().filter(l => l.closed);
   $('#repBody').innerHTML = `
     <button class="btn big primary" data-act="newLot" style="margin-top:6px">+ Add new lot</button>
     <h2>Active lots</h2>
@@ -1661,7 +1676,7 @@ document.addEventListener('click', e => {
     case 'lotEntries': openLotEntries(id, v); break;
     case 'deleteEntry': deleteRec(id, () => openLotEntries(b.dataset.lot, v)); break;
     case 'toggleLot': toggleLot(id); renderView(view); break;
-    case 'foldAll': db.meta.unfolded = openLotIds().some(x => activeLots().some(l => l.id === x)) ? [] : activeLots().slice(0, MAX_OPEN_LOTS).map(l => l.id); persist(); renderView(view); break;
+    case 'foldAll': db.meta.unfolded = openLotIds().some(x => activeLots().some(l => l.id === x)) ? [] : currentLotsFirst(activeLots()).slice(0, MAX_OPEN_LOTS).map(l => l.id); persist(); renderView(view); break;
     case 'dayDetail': case 'dayShift': openDay(b.dataset.d, id || null); break;
     case 'dayKind': openDayKind(b.dataset.d, v); break;
     case 'dayKindAdd': closeSheet(); { const h = homeSaleState(); if (v === 'cut') { openCutForm(null); break; } if (v === 'dead') { openEventForm({ type: 'dead', lotId: h.lotId }); break; }
@@ -1739,7 +1754,7 @@ document.addEventListener('click', e => {
     case 'homeShopSave': saveHomeShop(); break;
     case 'homeSaleSave': saveHomeSale(); break;
     case 'hsType': { const h = homeSaleState(); h.type = v; persist(); renderHome(); break; }   // the lot stays as picked: meat on hand is one pile for all lots
-    case 'hsLot': { const h = homeSaleState(); h.lotId = v; const l = lotById(v); if (l && !lotBreeds(l).includes(h.breed)) h.breed = lotBreeds(l)[0]; persist(); renderHome(); break; }
+    case 'hsLot': { const h = homeSaleState(); h.lotId = v; h.keepLot = v; const l = lotById(v); if (l && !lotBreeds(l).includes(h.breed)) h.breed = lotBreeds(l)[0]; persist(); renderHome(); break; }
     case 'hsBreed': homeSaleState().breed = v; persist(); renderHome(); break;
     case 'cancelEditBuy': buyDraft = null; go('records'); break;
     case 'askLeft': sayLeft({}, false); break;

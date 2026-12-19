@@ -510,3 +510,4 @@ body.sec-poultry .today .hsave{color:#8A2F10}
 .summary .splitrow.gsub{padding:4px 0 4px 26px;font-size:15px}
 .summary .splitrow.gsub>span br{display:none}
 .summary .splitrow.gsub>span .small{margin-left:6px}
+.lotdone{display:block;color:var(--red);font-weight:800}
